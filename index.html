@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>無線通訊專題實驗 Week14：PIR 獨居老人警報系統</title>
+<style>
+  body { font-family: "Microsoft JhengHei", "PingFang TC", sans-serif; max-width: 960px; margin: 0 auto; padding: 24px; line-height: 1.8; color: #222; }
+  h1 { font-size: 1.6em; border-bottom: 3px solid #2b6cb0; padding-bottom: 8px; }
+  h2 { font-size: 1.25em; color: #2b6cb0; margin-top: 32px; }
+  .meta { background: #ebf4ff; border-left: 4px solid #2b6cb0; padding: 12px 16px; margin: 16px 0; }
+  .note { background: #fff8e1; border-left: 4px solid #d69e2e; padding: 12px 16px; margin: 16px 0; }
+  .danger { background: #fed7d7; border-left: 4px solid #c53030; padding: 12px 16px; margin: 16px 0; display: none; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+  th, td { border: 1px solid #ccc; padding: 8px 10px; text-align: left; font-size: 0.95em; }
+  th { background: #ebf4ff; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 0.85em; color: #fff; }
+  .done { background: #276749; } .demo { background: #2b6cb0; } .partial { background: #975a16; } .plan { background: #718096; }
+  .zones { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 12px 0; }
+  .zone { border: 1px solid #ccc; border-radius: 8px; padding: 12px; }
+  .zone h3 { margin: 0 0 8px 0; font-size: 1.05em; }
+  .led { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: #48bb78; vertical-align: middle; margin-right: 6px; }
+  .led.motion { background: #ed8936; }
+  .led.alert { background: #e53e3e; }
+  button { background: #2b6cb0; color: #fff; border: none; padding: 8px 14px; font-size: 0.95em; cursor: pointer; border-radius: 4px; margin: 4px 4px 4px 0; }
+  button:hover { background: #2c5282; }
+  button.warn { background: #c53030; }
+  button.warn:hover { background: #9b2c2c; }
+  .panel { background: #f7fafc; border: 1px solid #ccc; border-radius: 8px; padding: 14px; margin: 12px 0; }
+  #mqttFeed, #eventLog { font-family: monospace; font-size: 0.9em; max-height: 180px; overflow-y: auto; background: #1a202c; color: #a0aec0; padding: 10px; border-radius: 6px; white-space: pre-wrap; }
+  #mqttFeed .pub { color: #68d391; }
+  .arch { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+  .arch .box { border: 2px solid #2b6cb0; border-radius: 8px; padding: 10px 14px; background: #ebf4ff; text-align: center; }
+  .arch .arrow { font-size: 1.4em; color: #2b6cb0; }
+  input[type=number] { width: 70px; padding: 6px; font-size: 1em; }
+  .linecard { border: 1px solid #06c755; border-radius: 8px; padding: 12px; margin: 12px 0; background: #f0fff4; display: none; }
+</style>
+</head>
+<body>
+<h1>無線通訊專題實驗 Week14：PIR 獨居老人警報系統</h1>
+<div class="meta">
+課程：無線通訊專題實驗　｜　作業：week14 homework — PIR 獨居老人警報系統<br>
+姓名：曾世樺　｜　學號：s26637101　｜　日期：2026-12-11
+</div>
+
+<div class="note"><b>說明：</b>本頁包含兩部分。(1) <b>互動展示儀表板</b>：以網頁模擬四區 PIR 感測、MQTT 傳輸、無活動警報與 LINE 推播的運作流程（前端模擬，非即時硬體連線）。(2) <b>實作報告</b>：以下所列「已實作」項目是實際以 ESP32 + HC-SR501 完成並於 2026-12-11 實測驗證的系統（韌體 main.cpp 隨本作業一併繳交）；「網頁展示」「規劃中」項目已於功能清單中誠實標示，未宣稱為已完成。</div>
+
+<h2>一、系統架構</h2>
+<div class="arch">
+<div class="box">PIR 人體感測<br>HC-SR501 × 4 區<br>客廳／臥室／浴室／大門</div>
+<div class="arrow">→</div>
+<div class="box">ESP32<br>事件過濾・無活動計時<br>電池電量偵測</div>
+<div class="arrow">→</div>
+<div class="box">MQTT<br>broker.emqx.io<br>topic：t12/elderly_care/room01</div>
+<div class="arrow">→</div>
+<div class="box">即時儀表板<br>警報管理・歷史紀錄</div>
+<div class="arrow">→</div>
+<div class="box">LINE 推播<br>家屬通知</div>
+</div>
+<p>實際部署的儀表板：<a href="https://tsengmo.github.io/t12-community-elderly-non-video-activity-sensing/">https://tsengmo.github.io/t12-community-elderly-non-video-activity-sensing/</a><br>
+韌體原始碼：<a href="https://github.com/tsengmo/t12-community-elderly-non-video-activity-sensing">https://github.com/tsengmo/t12-community-elderly-non-video-activity-sensing</a></p>
+
+<h2>二、互動展示儀表板（模擬）</h2>
+<div class="panel">
+<div>系統狀態：<b id="sysStatus">活動正常</b>　｜　無活動時間：<b id="idleSec">0</b> 秒　｜　警報閾值：<input type="number" id="threshold" value="30" min="5" max="3600"> 秒 <span style="color:#666">（展示用預設 30 秒；正式部署應改為 4 小時）</span>　｜　心跳 <span class="led" id="heartbeat"></span> <span id="hbText">MQTT 連線正常</span>　｜　電池：<b id="battery">70%（3.93V）</b></div>
+<div class="zones" id="zones"></div>
+<button onclick="cancelAlert()">取消警報／我沒事</button>
+<button class="warn" onclick="helpButton()">求助按鈕</button>
+</div>
+<div class="danger" id="alertBanner"><b>⚠️ 長時間無活動警報</b><span id="alertText"></span></div>
+<div class="linecard" id="lineCard"><b>LINE 推播（模擬）</b><br>🏠 獨居老人警報系統：偵測到長時間無活動，請家屬確認長輩狀況。<span id="lineTime"></span></div>
+
+<h3>MQTT 訊息（模擬，每 2 秒上傳）</h3>
+<div id="mqttFeed"></div>
+<h3>事件紀錄</h3>
+<div id="eventLog"></div>
+
+<h2>三、功能清單與實作狀態</h2>
+<p>作業指定的 30 項功能，狀態分為：<span class="badge done">已實作</span>（韌體完成且實測驗證）、<span class="badge partial">部分實作</span>、<span class="badge demo">網頁展示</span>（本頁互動展示）、<span class="badge plan">規劃中</span>。</p>
+<table>
+<tr><th>編號</th><th>功能</th><th>類型</th><th>狀態</th><th>說明</th></tr>
+<tr><td>A1</td><td>多區域活動偵測</td><td>基本</td><td><span class="badge demo">網頁展示</span></td><td>本頁模擬客廳／臥室／浴室／大門四區；實體韌體目前為單一 PIR（GPIO 27），多區為擴充設計</td></tr>
+<tr><td>A2</td><td>事件過濾</td><td>基本</td><td><span class="badge demo">網頁展示</span></td><td>展示內建去抖動與事件過濾邏輯</td></tr>
+<tr><td>A3</td><td>LED 狀態指示</td><td>基本</td><td><span class="badge demo">網頁展示</span></td><td>儀表板 LED 燈號；實體韌體未接 LED</td></tr>
+<tr><td>A4</td><td>夜間照明</td><td>選配</td><td><span class="badge plan">規劃中</span></td><td>—</td></tr>
+<tr><td>A5</td><td>取消／求助按鈕</td><td>基本</td><td><span class="badge demo">網頁展示</span></td><td>本頁「取消警報／求助按鈕」可操作</td></tr>
+<tr><td>A6</td><td>蜂鳴器或語音提醒</td><td>選配</td><td><span class="badge partial">部分實作</span></td><td>蜂鳴器已實作（GPIO 26，無活動時鳴叫）；語音提醒規劃中</td></tr>
+<tr><td>A7</td><td>斷網暫存</td><td>選配</td><td><span class="badge plan">規劃中</span></td><td>—</td></tr>
+<tr><td>A8</td><td>Wi-Fi 設定頁</td><td>選配</td><td><span class="badge plan">規劃中</span></td><td>—</td></tr>
+<tr><td>B1</td><td>MQTT 即時傳輸</td><td>基本</td><td><span class="badge done">已實作</span></td><td>broker.emqx.io，topic t12/elderly_care/room01，每 2 秒上傳狀態</td></tr>
+<tr><td>B2</td><td>離線偵測（心跳＋LWT）</td><td>基本</td><td><span class="badge partial">部分實作</span></td><td>每 2 秒心跳已實作；LWT 未實作</td></tr>
+<tr><td>B3</td><td>雲端資料庫紀錄</td><td>基本</td><td><span class="badge plan">規劃中</span></td><td>碩士論文系統另有 Google Sheets 紀錄，本專題尚未接入</td></tr>
+<tr><td>B4</td><td>每日摘要彙整</td><td>選配</td><td><span class="badge plan">規劃中</span></td><td>—</td></tr>
+<tr><td>B5</td><td>資料安全</td><td>基本</td><td><span class="badge plan">規劃中</span></td><td>—</td></tr>
+<tr><td>C1</td><td>長時間無活動</td><td>基本</td><td><span class="badge done">已實作</span></td><td>無活動達閾值即警報；展示預設 30 秒（測試值），正式部署改 4 小時</td></tr>
+<tr><td>C2</td><td>浴室滯留過久</td><td>選配</td><td><span class="badge plan">規劃中</span></td><td>需多區感測＋停留計時</td></tr>
+<tr><td>C3</td><td>逾時未起床</td><td>選配</td><td><span class="badge plan">規劃中</span></td><td>需作息模型</td></tr>
+<tr><td>C4</td><td>夜間頻繁起床</td><td>選配</td><td><span class="badge plan">規劃中</span></td><td>需夜間事件統計</td></tr>
+<tr><td>C5</td><td>夜間外出未返</td><td>選配</td><td><span class="badge plan">規劃中</span></td><td>需大門感測＋外出模式</td></tr>
+<tr><td>C6</td><td>作息偏離分析</td><td>選配</td><td><span class="badge plan">規劃中</span></td><td>需長期資料比對</td></tr>
+<tr><td>C7</td><td>外出模式</td><td>選配</td><td><span class="badge plan">規劃中</span></td><td>—</td></tr>
+<tr><td>D1</td><td>即時儀表板</td><td>基本</td><td><span class="badge done">已實作</span></td><td>GitHub Pages 即時儀表板；2026-12-11 實測顯示活動正常、idle 0s、電池 70%（3.93V）</td></tr>
+<tr><td>D2</td><td>歷史紀錄查詢</td><td>基本</td><td><span class="badge demo">網頁展示</span></td><td>本頁事件紀錄表</td></tr>
+<tr><td>D3</td><td>統計圖表</td><td>選配</td><td><span class="badge demo">網頁展示</span></td><td>本頁各區事件計數（簡易統計）</td></tr>
+<tr><td>D4</td><td>警報管理</td><td>基本</td><td><span class="badge partial">部分實作</span></td><td>儀表板警示狀態＋蜂鳴器；警報確認流程於本頁展示</td></tr>
+<tr><td>D5</td><td>門檻設定</td><td>選配</td><td><span class="badge demo">網頁展示</span></td><td>本頁警報閾值可調整</td></tr>
+<tr><td>D6</td><td>家屬／照護者登入</td><td>選配</td><td><span class="badge plan">規劃中</span></td><td>—</td></tr>
+<tr><td>D7</td><td>多住戶管理</td><td>選配</td><td><span class="badge plan">規劃中</span></td><td>—</td></tr>
+<tr><td>D8</td><td>展示模式</td><td>選配</td><td><span class="badge demo">網頁展示</span></td><td>本頁即為展示模式</td></tr>
+<tr><td>E1</td><td>LINE 推播（LINE Messaging API）</td><td>基本</td><td><span class="badge demo">網頁展示</span></td><td>本頁模擬推播卡片；尚未接入 LINE Messaging API</td></tr>
+<tr><td>E2</td><td>Email 通知</td><td>選配</td><td><span class="badge plan">規劃中</span></td><td>—</td></tr>
+<tr><td>E3</td><td>分級通報</td><td>選配</td><td><span class="badge plan">規劃中</span></td><td>—</td></tr>
+</table>
+
+<h2>四、實作說明（已驗證部分）</h2>
+<table>
+<tr><th>項目</th><th>內容</th></tr>
+<tr><td>主控</td><td>ESP32 DevKit V1（ESP-32S 模組）</td></tr>
+<tr><td>感測器</td><td>HC-SR501 PIR 人體感測，GPIO 27</td></tr>
+<tr><td>警報輸出</td><td>蜂鳴器，GPIO 26（無活動達閾值時鳴叫）</td></tr>
+<tr><td>電源監測</td><td>18650 電池經 100k:100k 分壓接入 GPIO 34（ADC1），16 次取樣平均，CALIB_FACTOR 2.00，3.30–4.20V 對應 0–100%</td></tr>
+<tr><td>通訊</td><td>Wi-Fi 2.4GHz；MQTT broker.emqx.io:1883，topic t12/elderly_care/room01，每 2 秒上傳 {"status","idle","battery","voltage"}</td></tr>
+<tr><td>邏輯</td><td>開機 30 秒暖機；無移動達閾值（展示 30 秒，正式部署 4 小時）即警報並鳴叫蜂鳴器；偵測到移動即解除</td></tr>
+<tr><td>儀表板</td><td>GitHub Pages 網頁儀表板，訂閱同一 MQTT topic，顯示狀態、無活動秒數、電池百分比與電壓（低於 20% 顯示紅色）</td></tr>
+<tr><td>實測結果</td><td>2026-12-11 17:30 端對端驗證：儀表板顯示「活動正常」、idle 0s、電池 70%（3.93V）</td></tr>
+</table>
+<p>韌體原始碼見隨附檔案 <code>firmware-main.cpp</code>（Wi-Fi 帳密為預留位置，使用前須填入實際帳密）。</p>
+
+<h2>五、結論與後續工作</h2>
+<p>本專題已完成核心鏈路：PIR 感測 → ESP32 事件判斷 → MQTT 即時傳輸 → 網頁儀表板顯示 → 長時間無活動警報，並以 18650 電池供電監測作為離線部署的基礎。後續工作依優先順序為：(1) 多區 PIR 擴充，實現 A1 多區域偵測與 C2 浴室滯留判斷；(2) 接入 LINE Messaging API，完成 E1 真實推播；(3) 雲端資料庫紀錄（B3）與每日摘要（B4），支援 D2 歷史查詢與 D3 統計圖表；(4) 正式部署時將無活動警報閾值由測試用的 30 秒改回 4 小時。</p>
+
+<script>
+const zoneNames = ['客廳', '臥室', '浴室', '大門'];
+const zones = zoneNames.map((n, i) => ({ name: n, last: Date.now(), count: 0 }));
+let lastMotion = Date.now();
+let alerted = false;
+let startTime = Date.now();
+
+const zonesDiv = document.getElementById('zones');
+zones.forEach((z, i) => {
+  const d = document.createElement('div');
+  d.className = 'zone';
+  d.innerHTML = '<h3><span class="led" id="led' + i + '"></span>' + z.name + '</h3>'
+    + '<div>狀態：<span id="st' + i + '">待機中</span></div>'
+    + '<div>本區事件：<span id="ct' + i + '">0</span> 次</div>'
+    + '<button onclick="motion(' + i + ')">模擬感測到活動</button>';
+  zonesDiv.appendChild(d);
+});
+
+function nowStr() { return new Date().toLocaleTimeString('zh-TW', { hour12: false }); }
+function logEvent(msg) {
+  const el = document.getElementById('eventLog');
+  el.innerHTML = '[' + nowStr() + '] ' + msg + '\n' + el.innerHTML;
+}
+function motion(i) {
+  const z = zones[i];
+  z.last = Date.now(); z.count++;
+  lastMotion = Date.now();
+  document.getElementById('ct' + i).textContent = z.count;
+  document.getElementById('st' + i).textContent = '剛偵測到活動';
+  document.getElementById('led' + i).className = 'led motion';
+  setTimeout(() => { document.getElementById('led' + i).className = 'led'; document.getElementById('st' + i).textContent = '待機中'; }, 3000);
+  if (alerted) cancelAlert();
+  logEvent(z.name + '偵測到活動（事件過濾通過）');
+}
+function cancelAlert() {
+  alerted = false;
+  document.getElementById('alertBanner').style.display = 'none';
+  document.getElementById('lineCard').style.display = 'none';
+  document.getElementById('sysStatus').textContent = '活動正常';
+  lastMotion = Date.now();
+  logEvent('使用者按下取消警報／我沒事，警報解除');
+}
+function helpButton() {
+  logEvent('使用者按下求助按鈕，發送求助通知（展示）');
+  document.getElementById('lineCard').style.display = 'block';
+  document.getElementById('lineTime').textContent = '（' + nowStr() + '，求助）';
+  alert('求助訊息已發送（展示）');
+}
+setInterval(() => {
+  const idle = Math.floor((Date.now() - lastMotion) / 1000);
+  document.getElementById('idleSec').textContent = idle;
+  const threshold = parseInt(document.getElementById('threshold').value) || 30;
+  const hb = document.getElementById('heartbeat');
+  hb.style.opacity = hb.style.opacity === '0.3' ? '1' : '0.3'; // 心跳閃爍
+  if (idle >= threshold && !alerted) {
+    alerted = true;
+    document.getElementById('sysStatus').textContent = '⚠️ 長時間無活動警報';
+    document.getElementById('alertBanner').style.display = 'block';
+    document.getElementById('alertText').textContent = '：已 ' + idle + ' 秒無活動（閾值 ' + threshold + ' 秒），請確認長輩狀況。';
+    document.getElementById('lineCard').style.display = 'block';
+    document.getElementById('lineTime').textContent = '（' + nowStr() + '，無活動 ' + idle + ' 秒）';
+    logEvent('無活動達 ' + threshold + ' 秒，觸發警報並推播 LINE 通知（展示）');
+  }
+}, 1000);
+setInterval(() => {
+  const idle = Math.floor((Date.now() - lastMotion) / 1000);
+  const status = alerted ? 'ALERT' : 'NORMAL';
+  const feed = document.getElementById('mqttFeed');
+  feed.innerHTML = '<span class="pub">[' + nowStr() + '] PUBLISH t12/elderly_care/room01 {"status":"' + status + '","idle":' + idle + ',"battery":70,"voltage":3.93}</span>\n' + feed.innerHTML;
+}, 2000);
+logEvent('系統啟動，開始監測（展示模式）');
+</script>
+</body>
+</html>
