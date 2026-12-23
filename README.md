@@ -2,7 +2,7 @@
 
 - 課程：無線通訊專題實驗，week14 homework
 - 姓名：曾世樺，學號：s26637101
-- 線上展示：https://tsengmo.github.io/week14-pir-elderly-alarm/
+- 線上展示：https://tsengmo.github.io/pir-elderly-care-alarm/
 
 ## 檔案
 
