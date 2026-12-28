@@ -34,6 +34,10 @@
   .arch .arrow { font-size: 1.4em; color: #2b6cb0; }
   input[type=number] { width: 70px; padding: 6px; font-size: 1em; }
   .linecard { border: 1px solid #06c755; border-radius: 8px; padding: 12px; margin: 12px 0; background: #f0fff4; display: none; }
+  .waiting { background: #fff8e1; border: 2px dashed #d69e2e; border-radius: 8px; padding: 16px; margin: 12px 0; }
+  .demoarea { border: 2px dashed #2b6cb0; border-radius: 8px; padding: 14px; margin: 12px 0; display: none; }
+  .demolabel { background: #2b6cb0; color: #fff; font-weight: bold; padding: 6px 12px; border-radius: 6px; margin-bottom: 12px; }
+  button:disabled { background: #a0aec0; cursor: not-allowed; }
 </style>
 </head>
 <body>
@@ -43,7 +47,7 @@
 姓名：曾世樺　｜　學號：s26637101　｜　日期：2026-12-11
 </div>
 
-<div class="note"><b>說明：</b>本頁包含兩部分。(1) <b>互動展示儀表板</b>：以網頁模擬四區 PIR 感測、MQTT 傳輸、無活動警報與 LINE 推播的運作流程（前端模擬，非即時硬體連線）。(2) <b>實作報告</b>：以下所列「已實作」項目是實際以 ESP32 + HC-SR501 完成並於 2026-12-11 實測驗證的系統（韌體 main.cpp 隨本作業一併繳交）；「網頁展示」「規劃中」項目已於功能清單中誠實標示，未宣稱為已完成。</div>
+<div class="note"><b>說明：</b>本頁包含兩部分。(1) <b>儀表板</b>：預設為<b>等待裝置連線</b>狀態，本頁不直接連接 MQTT、不會在開頁時自動跑假數據；四區 PIR 感測、MQTT 傳輸、無活動警報與 LINE 推播的互動流程放在明確標示的<b>示範區</b>，需按下「啟動示範區」才會以模擬數據運作。(2) <b>實作報告</b>：以下所列「已實作」項目是實際以 ESP32 + HC-SR501 完成並於 2026-12-11 實測驗證的系統（韌體 main.cpp 隨本作業一併繳交）；「網頁展示」「規劃中」項目已於功能清單中誠實標示，未宣稱為已完成。</div>
 
 <h2>一、系統架構</h2>
 <div class="arch">
@@ -60,20 +64,37 @@
 <p>實際部署的儀表板：<a href="https://tsengmo.github.io/t12-community-elderly-non-video-activity-sensing/">https://tsengmo.github.io/t12-community-elderly-non-video-activity-sensing/</a><br>
 韌體原始碼：<a href="https://github.com/tsengmo/t12-community-elderly-non-video-activity-sensing">https://github.com/tsengmo/t12-community-elderly-non-video-activity-sensing</a></p>
 
-<h2>二、互動展示儀表板（模擬）</h2>
-<div class="panel">
-<div>系統狀態：<b id="sysStatus">活動正常</b>　｜　無活動時間：<b id="idleSec">0</b> 秒　｜　警報閾值：<input type="number" id="threshold" value="30" min="5" max="3600"> 秒 <span style="color:#666">（展示用預設 30 秒；正式部署應改為 4 小時）</span>　｜　心跳 <span class="led" id="heartbeat"></span> <span id="hbText">MQTT 連線正常</span>　｜　電池：<b id="battery">70%（3.93V）</b></div>
-<div class="zones" id="zones"></div>
-<button onclick="cancelAlert()">取消警報／我沒事</button>
-<button class="warn" onclick="helpButton()">求助按鈕</button>
+<h2>二、儀表板（預設：等待裝置連線）</h2>
+<div class="waiting" id="waitingBox">
+<div>系統狀態：<b>⏳ 等待裝置連線</b>　｜　無活動時間：<b>--</b>　｜　電池：<b>--</b></div>
+<p style="margin:8px 0">本頁<b>不直接連接 MQTT</b>，開頁不會顯示或自動產生任何感測數據。
+真實數據需由 ESP32 + HC-SR501 裝置上線，經 Wi-Fi 發布到 MQTT
+（broker.emqx.io，topic：<code>t12/elderly_care/room01</code>，每 2 秒一筆
+<code>{"status","idle","battery","voltage"}</code>），再由實際部署的儀表板訂閱顯示：
+<a href="https://tsengmo.github.io/t12-community-elderly-non-video-activity-sensing/">t12 即時儀表板</a>。
+裝置未上線時，該儀表板同樣不會有即時數據。</p>
+<p style="margin:8px 0">想看互動流程（四區 PIR、無活動警報、LINE 推播卡片）時，請啟動下方明確標示的示範區；
+示範區內所有數值皆為前端模擬，<b>不是真實裝置數據</b>。</p>
+<button id="demoStartBtn" onclick="startDemo()">▶ 啟動示範區（模擬數據）</button>
+<button id="demoStopBtn" onclick="stopDemo()" disabled>⏹ 停止示範，回到等待連線</button>
 </div>
-<div class="danger" id="alertBanner"><b>⚠️ 長時間無活動警報</b><span id="alertText"></span></div>
-<div class="linecard" id="lineCard"><b>LINE 推播（模擬）</b><br>🏠 獨居老人警報系統：偵測到長時間無活動，請家屬確認長輩狀況。<span id="lineTime"></span></div>
 
-<h3>MQTT 訊息（模擬，每 2 秒上傳）</h3>
+<div class="demoarea" id="demoArea">
+<div class="demolabel">🧪 示範區 — 以下皆為模擬數據，非真實裝置連線</div>
+<div class="panel">
+<div>系統狀態（示範）：<b id="sysStatus">示範未啟動</b>　｜　無活動時間：<b id="idleSec">--</b> 秒　｜　警報閾值：<input type="number" id="threshold" value="30" min="5" max="3600"> 秒 <span style="color:#666">（展示用預設 30 秒；正式部署應改為 4 小時）</span>　｜　心跳 <span class="led" id="heartbeat"></span> <span id="hbText">示範未啟動</span>　｜　電池（示範值）：<b id="battery">--</b></div>
+<div class="zones" id="zones"></div>
+<button onclick="cancelAlert()">取消警報／我沒事（示範）</button>
+<button class="warn" onclick="helpButton()">求助按鈕（示範）</button>
+</div>
+<div class="danger" id="alertBanner"><b>⚠️ 長時間無活動警報（示範）</b><span id="alertText"></span></div>
+<div class="linecard" id="lineCard"><b>LINE 推播（示範模擬）</b><br>🏠 獨居老人警報系統：偵測到長時間無活動，請家屬確認長輩狀況。<span id="lineTime"></span></div>
+
+<h3>MQTT 訊息（示範產生，每 2 秒一筆，非裝置發布）</h3>
 <div id="mqttFeed"></div>
-<h3>事件紀錄</h3>
+<h3>事件紀錄（示範）</h3>
 <div id="eventLog"></div>
+</div>
 
 <h2>三、功能清單與實作狀態</h2>
 <p>作業指定的 30 項功能，狀態分為：<span class="badge done">已實作</span>（韌體完成且實測驗證）、<span class="badge partial">部分實作</span>、<span class="badge demo">網頁展示</span>（本頁互動展示）、<span class="badge plan">規劃中</span>。</p>
@@ -106,7 +127,7 @@
 <tr><td>D5</td><td>門檻設定</td><td>選配</td><td><span class="badge demo">網頁展示</span></td><td>本頁警報閾值可調整</td></tr>
 <tr><td>D6</td><td>家屬／照護者登入</td><td>選配</td><td><span class="badge plan">規劃中</span></td><td>—</td></tr>
 <tr><td>D7</td><td>多住戶管理</td><td>選配</td><td><span class="badge plan">規劃中</span></td><td>—</td></tr>
-<tr><td>D8</td><td>展示模式</td><td>選配</td><td><span class="badge demo">網頁展示</span></td><td>本頁即為展示模式</td></tr>
+<tr><td>D8</td><td>展示模式</td><td>選配</td><td><span class="badge demo">網頁展示</span></td><td>本頁預設等待裝置連線；示範區需按鈕啟動才以模擬數據運作</td></tr>
 <tr><td>E1</td><td>LINE 推播（LINE Messaging API）</td><td>基本</td><td><span class="badge demo">網頁展示</span></td><td>本頁模擬推播卡片；尚未接入 LINE Messaging API</td></tr>
 <tr><td>E2</td><td>Email 通知</td><td>選配</td><td><span class="badge plan">規劃中</span></td><td>—</td></tr>
 <tr><td>E3</td><td>分級通報</td><td>選配</td><td><span class="badge plan">規劃中</span></td><td>—</td></tr>
@@ -135,15 +156,18 @@ const zones = zoneNames.map((n, i) => ({ name: n, last: Date.now(), count: 0 }))
 let lastMotion = Date.now();
 let alerted = false;
 let startTime = Date.now();
+/* 預設等待裝置連線：示範區未啟動前不跑任何模擬計時器、不產生假數據 */
+let demoRunning = false;
+let demoTimers = [];
 
 const zonesDiv = document.getElementById('zones');
 zones.forEach((z, i) => {
   const d = document.createElement('div');
   d.className = 'zone';
   d.innerHTML = '<h3><span class="led" id="led' + i + '"></span>' + z.name + '</h3>'
-    + '<div>狀態：<span id="st' + i + '">待機中</span></div>'
+    + '<div>狀態：<span id="st' + i + '">示範未啟動</span></div>'
     + '<div>本區事件：<span id="ct' + i + '">0</span> 次</div>'
-    + '<button onclick="motion(' + i + ')">模擬感測到活動</button>';
+    + '<button onclick="motion(' + i + ')">模擬感測到活動（示範）</button>';
   zonesDiv.appendChild(d);
 });
 
@@ -153,53 +177,96 @@ function logEvent(msg) {
   el.innerHTML = '[' + nowStr() + '] ' + msg + '\n' + el.innerHTML;
 }
 function motion(i) {
+  if (!demoRunning) return;
   const z = zones[i];
   z.last = Date.now(); z.count++;
   lastMotion = Date.now();
   document.getElementById('ct' + i).textContent = z.count;
   document.getElementById('st' + i).textContent = '剛偵測到活動';
   document.getElementById('led' + i).className = 'led motion';
-  setTimeout(() => { document.getElementById('led' + i).className = 'led'; document.getElementById('st' + i).textContent = '待機中'; }, 3000);
+  setTimeout(() => { document.getElementById('led' + i).className = 'led'; document.getElementById('st' + i).textContent = '待機中（示範）'; }, 3000);
   if (alerted) cancelAlert();
   logEvent(z.name + '偵測到活動（事件過濾通過）');
 }
 function cancelAlert() {
+  if (!demoRunning) return;
   alerted = false;
   document.getElementById('alertBanner').style.display = 'none';
   document.getElementById('lineCard').style.display = 'none';
-  document.getElementById('sysStatus').textContent = '活動正常';
+  document.getElementById('sysStatus').textContent = '活動正常（示範）';
   lastMotion = Date.now();
   logEvent('使用者按下取消警報／我沒事，警報解除');
 }
 function helpButton() {
-  logEvent('使用者按下求助按鈕，發送求助通知（展示）');
+  if (!demoRunning) return;
+  logEvent('使用者按下求助按鈕，發送求助通知（示範）');
   document.getElementById('lineCard').style.display = 'block';
   document.getElementById('lineTime').textContent = '（' + nowStr() + '，求助）';
-  alert('求助訊息已發送（展示）');
+  alert('求助訊息已發送（示範模擬）');
 }
-setInterval(() => {
-  const idle = Math.floor((Date.now() - lastMotion) / 1000);
-  document.getElementById('idleSec').textContent = idle;
-  const threshold = parseInt(document.getElementById('threshold').value) || 30;
-  const hb = document.getElementById('heartbeat');
-  hb.style.opacity = hb.style.opacity === '0.3' ? '1' : '0.3'; // 心跳閃爍
-  if (idle >= threshold && !alerted) {
-    alerted = true;
-    document.getElementById('sysStatus').textContent = '⚠️ 長時間無活動警報';
-    document.getElementById('alertBanner').style.display = 'block';
-    document.getElementById('alertText').textContent = '：已 ' + idle + ' 秒無活動（閾值 ' + threshold + ' 秒），請確認長輩狀況。';
-    document.getElementById('lineCard').style.display = 'block';
-    document.getElementById('lineTime').textContent = '（' + nowStr() + '，無活動 ' + idle + ' 秒）';
-    logEvent('無活動達 ' + threshold + ' 秒，觸發警報並推播 LINE 通知（展示）');
-  }
-}, 1000);
-setInterval(() => {
-  const idle = Math.floor((Date.now() - lastMotion) / 1000);
-  const status = alerted ? 'ALERT' : 'NORMAL';
-  const feed = document.getElementById('mqttFeed');
-  feed.innerHTML = '<span class="pub">[' + nowStr() + '] PUBLISH t12/elderly_care/room01 {"status":"' + status + '","idle":' + idle + ',"battery":70,"voltage":3.93}</span>\n' + feed.innerHTML;
-}, 2000);
-logEvent('系統啟動，開始監測（展示模式）');
+function startDemo() {
+  if (demoRunning) return;
+  demoRunning = true;
+  lastMotion = Date.now();
+  startTime = Date.now();
+  alerted = false;
+  zones.forEach((z, i) => {
+    z.last = Date.now(); z.count = 0;
+    document.getElementById('ct' + i).textContent = '0';
+    document.getElementById('st' + i).textContent = '待機中（示範）';
+    document.getElementById('led' + i).className = 'led';
+  });
+  document.getElementById('demoArea').style.display = 'block';
+  document.getElementById('demoStartBtn').disabled = true;
+  document.getElementById('demoStopBtn').disabled = false;
+  document.getElementById('sysStatus').textContent = '活動正常（示範）';
+  document.getElementById('idleSec').textContent = '0';
+  document.getElementById('hbText').textContent = 'MQTT 連線正常（示範模擬）';
+  document.getElementById('battery').textContent = '70%（3.93V，示範值）';
+  document.getElementById('mqttFeed').innerHTML = '';
+  document.getElementById('eventLog').innerHTML = '';
+  demoTimers.push(setInterval(() => {
+    const idle = Math.floor((Date.now() - lastMotion) / 1000);
+    document.getElementById('idleSec').textContent = idle;
+    const threshold = parseInt(document.getElementById('threshold').value) || 30;
+    const hb = document.getElementById('heartbeat');
+    hb.style.opacity = hb.style.opacity === '0.3' ? '1' : '0.3'; // 心跳閃爍
+    if (idle >= threshold && !alerted) {
+      alerted = true;
+      document.getElementById('sysStatus').textContent = '⚠️ 長時間無活動警報';
+      document.getElementById('alertBanner').style.display = 'block';
+      document.getElementById('alertText').textContent = '：已 ' + idle + ' 秒無活動（閾值 ' + threshold + ' 秒），請確認長輩狀況。';
+      document.getElementById('lineCard').style.display = 'block';
+      document.getElementById('lineTime').textContent = '（' + nowStr() + '，無活動 ' + idle + ' 秒）';
+      logEvent('無活動達 ' + threshold + ' 秒，觸發警報並推播 LINE 通知（示範）');
+    }
+  }, 1000));
+  demoTimers.push(setInterval(() => {
+    const idle = Math.floor((Date.now() - lastMotion) / 1000);
+    const status = alerted ? 'ALERT' : 'NORMAL';
+    const feed = document.getElementById('mqttFeed');
+    feed.innerHTML = '<span class="pub">[' + nowStr() + '] PUBLISH t12/elderly_care/room01 {"status":"' + status + '","idle":' + idle + ',"battery":70,"voltage":3.93}</span>\n' + feed.innerHTML;
+  }, 2000));
+  logEvent('示範區啟動，開始模擬監測（模擬數據，非真實裝置）');
+}
+function stopDemo() {
+  demoTimers.forEach(t => clearInterval(t));
+  demoTimers = [];
+  demoRunning = false;
+  alerted = false;
+  document.getElementById('demoArea').style.display = 'none';
+  document.getElementById('demoStartBtn').disabled = false;
+  document.getElementById('demoStopBtn').disabled = true;
+  document.getElementById('sysStatus').textContent = '示範未啟動';
+  document.getElementById('idleSec').textContent = '--';
+  document.getElementById('hbText').textContent = '示範未啟動';
+  document.getElementById('battery').textContent = '--';
+  document.getElementById('alertBanner').style.display = 'none';
+  document.getElementById('lineCard').style.display = 'none';
+  document.getElementById('mqttFeed').innerHTML = '';
+  document.getElementById('eventLog').innerHTML = '';
+}
+/* 開頁預設：等待裝置連線，不啟動示範、不產生任何模擬數據 */
 </script>
 </body>
 </html>
