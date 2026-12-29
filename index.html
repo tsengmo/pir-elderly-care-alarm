@@ -3,7 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="PIR 獨居長者活動感測警示：ESP32 + HC-SR501 無活動提醒，預設等待裝置連線，示範區明確標示模擬數據。">
 <title>無線通訊專題實驗 Week14：PIR 獨居老人警報系統</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E📡%3C/text%3E%3C/svg%3E">
 <style>
   body { font-family: "Microsoft JhengHei", "PingFang TC", sans-serif; max-width: 960px; margin: 0 auto; padding: 24px; line-height: 1.8; color: #222; }
   h1 { font-size: 1.6em; border-bottom: 3px solid #2b6cb0; padding-bottom: 8px; }
@@ -38,13 +40,21 @@
   .demoarea { border: 2px dashed #2b6cb0; border-radius: 8px; padding: 14px; margin: 12px 0; display: none; }
   .demolabel { background: #2b6cb0; color: #fff; font-weight: bold; padding: 6px 12px; border-radius: 6px; margin-bottom: 12px; }
   button:disabled { background: #a0aec0; cursor: not-allowed; }
+  a { word-break: break-all; }
+  img, canvas { max-width: 100%; }
+  @media (max-width: 640px) {
+    body { padding: 16px; }
+    table { display: block; overflow-x: auto; white-space: nowrap; }
+    .arch .box { flex: 1 1 40%; }
+    button { min-height: 44px; }
+  }
 </style>
 </head>
 <body>
 <h1>無線通訊專題實驗 Week14：PIR 獨居老人警報系統</h1>
 <div class="meta">
 課程：無線通訊專題實驗　｜　作業：week14 homework — PIR 獨居老人警報系統<br>
-姓名：曾世樺　｜　學號：s26637101　｜　日期：2026-12-11
+作者：曾默（tsengmo）　｜　日期：2026-12-11
 </div>
 
 <div class="note"><b>說明：</b>本頁包含兩部分。(1) <b>儀表板</b>：預設為<b>等待裝置連線</b>狀態，本頁不直接連接 MQTT、不會在開頁時自動跑假數據；四區 PIR 感測、MQTT 傳輸、無活動警報與 LINE 推播的互動流程放在明確標示的<b>示範區</b>，需按下「啟動示範區」才會以模擬數據運作。(2) <b>實作報告</b>：以下所列「已實作」項目是實際以 ESP32 + HC-SR501 完成並於 2026-12-11 實測驗證的系統（韌體 main.cpp 隨本作業一併繳交）；「網頁展示」「規劃中」項目已於功能清單中誠實標示，未宣稱為已完成。</div>
@@ -61,8 +71,7 @@
 <div class="arrow">→</div>
 <div class="box">LINE 推播<br>家屬通知</div>
 </div>
-<p>實際部署的儀表板：<a href="https://tsengmo.github.io/t12-community-elderly-non-video-activity-sensing/">https://tsengmo.github.io/t12-community-elderly-non-video-activity-sensing/</a><br>
-韌體原始碼：<a href="https://github.com/tsengmo/t12-community-elderly-non-video-activity-sensing">https://github.com/tsengmo/t12-community-elderly-non-video-activity-sensing</a></p>
+<p>韌體原始碼見本 repo 的 <code>firmware-main.cpp</code>；即時儀表板未公開部署，本頁示範區為明確標示的模擬流程。</p>
 
 <h2>二、儀表板（預設：等待裝置連線）</h2>
 <div class="waiting" id="waitingBox">
@@ -70,9 +79,8 @@
 <p style="margin:8px 0">本頁<b>不直接連接 MQTT</b>，開頁不會顯示或自動產生任何感測數據。
 真實數據需由 ESP32 + HC-SR501 裝置上線，經 Wi-Fi 發布到 MQTT
 （broker.emqx.io，topic：<code>t12/elderly_care/room01</code>，每 2 秒一筆
-<code>{"status","idle","battery","voltage"}</code>），再由實際部署的儀表板訂閱顯示：
-<a href="https://tsengmo.github.io/t12-community-elderly-non-video-activity-sensing/">t12 即時儀表板</a>。
-裝置未上線時，該儀表板同樣不會有即時數據。</p>
+<code>{"status","idle","battery","voltage"}</code>），再由訂閱同一 topic 的儀表板顯示
+（該即時儀表板未公開）。裝置未上線時不會有即時數據。</p>
 <p style="margin:8px 0">想看互動流程（四區 PIR、無活動警報、LINE 推播卡片）時，請啟動下方明確標示的示範區；
 示範區內所有數值皆為前端模擬，<b>不是真實裝置數據</b>。</p>
 <button id="demoStartBtn" onclick="startDemo()">▶ 啟動示範區（模擬數據）</button>
